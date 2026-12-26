@@ -1,0 +1,163 @@
+name: 自动同步上游
+
+# 用途：把上游 Kaiser-DMr/Tesla-USB-Root 的更新自动同步到本 fork。
+# - main：只做快进/合并，绝不强推、绝不覆盖本 fork 已有的提交；
+# - 如果本 fork 的 main 上有「同步工作流」之外的改动（例如你自己提交过），
+#   本次运行直接失败跳过，不改动任何东西，等手动处理；
+# - 同时把上游新增的 tag 和其他分支补到本 fork（只新增，不覆盖已有的）。
+
+on:
+  schedule:
+    # 每天 UTC 03:17（北京时间 11:17）运行一次，避开整点
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: 同步上游 main、tag 和分支
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: 检出 fork 的 main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: 同步上游
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          UPSTREAM_URL="https://github.com/Kaiser-DMr/Tesla-USB-Root.git"
+          WORKFLOW_FILE=".github/workflows/sync-upstream.yml"
+          SUMMARY_FILE="${GITHUB_STEP_SUMMARY:-/dev/null}"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream "${UPSTREAM_URL}"
+          # 上游分支放进 refs/remotes/upstream/*，上游 tag 放进 refs/upstream-tags/*（不碰本地 tag）
+          git fetch --no-tags --prune upstream \
+            "+refs/heads/*:refs/remotes/upstream/*" \
+            "+refs/tags/*:refs/upstream-tags/*"
+          git fetch --prune origin "+refs/heads/*:refs/remotes/origin/*"
+
+          FORK_SHA="$(git rev-parse refs/remotes/origin/main)"
+          UP_SHA="$(git rev-parse refs/remotes/upstream/main)"
+          echo "上游 main: ${UP_SHA}"
+          echo "fork main: ${FORK_SHA}"
+
+          # ---------- 1. 同步 main ----------
+          if [ "${FORK_SHA}" = "${UP_SHA}" ]; then
+            echo "main: 与上游完全一致，无需更新。"
+            MAIN_RESULT="无需更新（已与上游一致）"
+          elif git merge-base --is-ancestor "${UP_SHA}" "${FORK_SHA}"; then
+            AHEAD="$(git rev-list --count "${UP_SHA}..${FORK_SHA}")"
+            echo "main: fork 已包含上游最新提交，无需更新（fork 比上游多 ${AHEAD} 个提交，为同步工作流相关提交）。"
+            MAIN_RESULT="无需更新（已包含上游最新提交，fork 领先 ${AHEAD} 个提交）"
+          elif git merge-base --is-ancestor "${FORK_SHA}" "${UP_SHA}"; then
+            echo "main: fork 落后上游，执行快进（fast-forward）……"
+            # 普通推送（不加 --force）：只有快进才会成功，否则会被远端拒绝
+            git push origin "${UP_SHA}:refs/heads/main"
+            echo "main: 已快进到上游 ${UP_SHA}。"
+            MAIN_RESULT="已快进到上游 ${UP_SHA}"
+          else
+            # 分叉：只有 fork 独有改动恰好只是本同步工作流文件时，才把上游合并进来
+            # （这样能继续跟上游，又不会丢掉工作流提交）；否则跳过并失败。
+            CHANGED_FILES="$(git diff --name-only "${UP_SHA}" "${FORK_SHA}")"
+            if [ "${CHANGED_FILES}" = "${WORKFLOW_FILE}" ]; then
+              echo "main: fork 与上游分叉，但 fork 独有改动只有同步工作流文件，把上游 main 合并进来（保留双方提交，不强推）……"
+              if ! git merge --no-ff --no-edit -m "自动同步：合并上游 main（${UP_SHA}）" "${UP_SHA}"; then
+                git merge --abort || true
+                echo "::error::合并上游 main 时发生冲突，已放弃合并，未推送任何改动，请手动处理。"
+                {
+                  echo "### 自动同步失败"
+                  echo ""
+                  echo "合并上游 main 时发生冲突，已放弃合并，未做任何修改，请手动处理。"
+                } >> "${SUMMARY_FILE}"
+                exit 1
+              fi
+              # 普通推送：对 fork 的 main 是快进
+              git push origin "HEAD:refs/heads/main"
+              echo "main: 已合并上游 ${UP_SHA} 并推送。"
+              MAIN_RESULT="已合并上游 ${UP_SHA}（保留同步工作流提交）"
+            else
+              echo "::error::fork 的 main 与上游 main 已分叉，且 fork 上有同步工作流之外的改动，本次跳过、未做任何修改，请手动处理。"
+              echo "fork main 相对上游 main 有差异的文件："
+              printf '%s\n' "${CHANGED_FILES}"
+              {
+                echo "### 自动同步跳过（失败）"
+                echo ""
+                echo "fork 的 main 与上游 main 已分叉，且包含同步工作流文件之外的改动（可能你自己提交过）。本次没有做任何修改，也没有强推，请手动处理。"
+                echo ""
+                echo "有差异的文件："
+                echo '```'
+                printf '%s\n' "${CHANGED_FILES}"
+                echo '```'
+              } >> "${SUMMARY_FILE}"
+              exit 1
+            fi
+          fi
+
+          # ---------- 2. 补充上游的 tag（只新增，不覆盖） ----------
+          TAGS_ADDED=""
+          TAGS_SKIPPED=""
+          git ls-remote --tags --refs upstream "refs/tags/*" \
+            | sed -E 's#^[0-9a-f]+[[:space:]]+refs/tags/##' | sort > /tmp/upstream_tags.txt
+          git ls-remote --tags --refs origin "refs/tags/*" \
+            | sed -E 's#^[0-9a-f]+[[:space:]]+refs/tags/##' | sort > /tmp/fork_tags.txt
+          while IFS= read -r tag; do
+            [ -z "${tag}" ] && continue
+            if grep -Fxq -- "${tag}" /tmp/fork_tags.txt; then
+              TAGS_SKIPPED="${TAGS_SKIPPED} ${tag}"
+              continue
+            fi
+            if git push origin "refs/upstream-tags/${tag}:refs/tags/${tag}" < /dev/null; then
+              echo "tag: 新增 ${tag}"
+              TAGS_ADDED="${TAGS_ADDED} ${tag}"
+            else
+              echo "::warning::tag ${tag} 新增失败，已跳过（不覆盖已有 tag）。"
+            fi
+          done < /tmp/upstream_tags.txt
+
+          # ---------- 3. 补充上游有、fork 还没有的分支（只新增，不覆盖） ----------
+          BRANCHES_ADDED=""
+          BRANCHES_SKIPPED=""
+          git for-each-ref --format='%(refname:strip=3)' refs/remotes/upstream | sort > /tmp/upstream_branches.txt
+          git ls-remote --heads origin "refs/heads/*" \
+            | sed -E 's#^[0-9a-f]+[[:space:]]+refs/heads/##' | sort > /tmp/fork_branches.txt
+          while IFS= read -r branch; do
+            [ -z "${branch}" ] && continue
+            [ "${branch}" = "main" ] && continue
+            if grep -Fxq -- "${branch}" /tmp/fork_branches.txt; then
+              BRANCHES_SKIPPED="${BRANCHES_SKIPPED} ${branch}"
+              continue
+            fi
+            if git push origin "refs/remotes/upstream/${branch}:refs/heads/${branch}" < /dev/null; then
+              echo "分支: 新增 ${branch}"
+              BRANCHES_ADDED="${BRANCHES_ADDED} ${branch}"
+            else
+              echo "::warning::分支 ${branch} 新增失败，已跳过（不覆盖已有分支）。"
+            fi
+          done < /tmp/upstream_branches.txt
+
+          # ---------- 4. 汇总 ----------
+          {
+            echo "### 上游自动同步结果"
+            echo ""
+            echo "- 上游 main：\`${UP_SHA}\`"
+            echo "- main：${MAIN_RESULT}"
+            echo "- 新增 tag：${TAGS_ADDED:- 无}"
+            echo "- 已有 tag（跳过）：${TAGS_SKIPPED:- 无}"
+            echo "- 新增分支：${BRANCHES_ADDED:- 无}"
+            echo "- 已有分支（跳过）：${BRANCHES_SKIPPED:- 无}"
+          } >> "${SUMMARY_FILE}"
