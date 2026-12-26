@@ -73,7 +73,8 @@ jobs:
           else
             # 分叉：只有 fork 独有改动恰好只是本同步工作流文件时，才把上游合并进来
             # （这样能继续跟上游，又不会丢掉工作流提交）；否则跳过并失败。
-            CHANGED_FILES="$(git diff --name-only "${UP_SHA}" "${FORK_SHA}")"
+            BASE_SHA="$(git merge-base "${UP_SHA}" "${FORK_SHA}")"
+            CHANGED_FILES="$(git diff --name-only "${BASE_SHA}" "${FORK_SHA}")"
             if [ "${CHANGED_FILES}" = "${WORKFLOW_FILE}" ]; then
               echo "main: fork 与上游分叉，但 fork 独有改动只有同步工作流文件，把上游 main 合并进来（保留双方提交，不强推）……"
               if ! git merge --no-ff --no-edit -m "自动同步：合并上游 main（${UP_SHA}）" "${UP_SHA}"; then
@@ -92,7 +93,7 @@ jobs:
               MAIN_RESULT="已合并上游 ${UP_SHA}（保留同步工作流提交）"
             else
               echo "::error::fork 的 main 与上游 main 已分叉，且 fork 上有同步工作流之外的改动，本次跳过、未做任何修改，请手动处理。"
-              echo "fork main 相对上游 main 有差异的文件："
+              echo "自与上游分叉以来，fork main 独有改动涉及的文件："
               printf '%s\n' "${CHANGED_FILES}"
               {
                 echo "### 自动同步跳过（失败）"
