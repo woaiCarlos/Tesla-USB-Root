@@ -233,6 +233,32 @@ sh car/install.sh --auth-key tskey-auth-xxxx --hostname tesla-mcu
 - 车机重启后 `/tmp` 下的 `sshd` / `revwatch` 会消失，需要重新插拔专用 U 盘触发；不要修改与行车安全相关的配置，不要在行驶中使用。
 - 更多细节、排障表与 HTTP API 见 **[rootssh/README.md](rootssh/README.md)**。
 
+## 附：中国大陆「远程哨兵 / 实时摄像头」原理（hasWebcamLocale 补丁）
+
+> 来自实车分析截图的资料归档，未实车验证；完整表格与说明见 [docs/webcam-locale-patch.md](docs/webcam-locale-patch.md)。
+> 此处原有偏移对应的车机版本未注明；不要与下方 r211 / 2026.2.11 的独立分析偏移混用。
+
+三个二进制各 patch 一处 `VehicleUtils::hasWebcamLocale()` 的函数入口，原字节相同，全部替换为 `b0 01 c3 90 90`（`mov al,1; ret; nop; nop`）→ 函数恒返回 true：
+
+| 文件 | 车机路径 | 文件偏移 |
+| --- | --- | --- |
+| GUI 库 | `/usr/tesla/UI/lib/libQtCarGUI.so.1.0.0` | `0x3736ba0`（57895840） |
+| VAPI 库 | `/usr/tesla/UI/lib/libQtCarVAPI.so.1.0.0` | `0x6ed0c0`（7262400） |
+| QtCarServer | 动态查找（通常 `/usr/tesla/UI/bin/QtCarServer`） | `0xb7f2e0`（12055264） |
+
+另外还要在「车机 Root SSH → ② 车机配置开关」里把 `FEATURE_CamViewerServiceEnabled`（摄像头实时查看服务）打开为 `true`（截图里车机当前值：关 false）。
+
+### 已整理的两套实现方案
+
+- **车机侧 P12 方案**：面向 r211 / 2026.2.11 / AMD Ryzen（MCU3），记录 GUI、VAPI、QtCarServer 三个 ELF 共 15 个补丁点，见 [docs/remote-camera-p12-r211.md](docs/remote-camera-p12-r211.md)。
+- **iOS App 侧 Hermes 方案**：记录 `main.jsbundle` 中实时摄像头和行车记录仪入口的门控修改，见 [docs/ios-hermes-camera-patch.md](docs/ios-hermes-camera-patch.md)。其偏移只适用于文档记录的 Hermes v96 bundle，其他版本需重新定位。
+
+这两份资料是对既有分析的文档归档；本仓库没有自动改写车机 ELF 或 IPA 的功能，也没有在仓库中应用这些二进制补丁。车机图中的确认提示如下：
+
+<p align="center">
+  <img src="docs/screenshots/remote-camera-consent.jpg" alt="Tesla 车机哨兵模式实时摄像头访问确认提示" width="480">
+</p>
+
 ## 目录结构
 
 ```text
@@ -250,7 +276,10 @@ tesla-usb-root/
 ├── rootssh_kit.py                # Root SSH 通道后端：网卡探测、密钥、fixip.sh、HTTP:8000、反向 SSH:2222、N-2 扇区检查
 ├── rootssh_ops.py                # Root SSH 业务层：配置开关 / 自定义命令 / 文件管理 / AI 帮改
 ├── rootssh_runtime/              # 运行时生成（已 .gitignore）：密钥、fixip.sh、日志、配置备份、AI 配置、pydeps
-├── docs/screenshots/             # README 界面截图（演示模式）：usb-root / car-tailscale / rootssh-{channel,config,ai}.png
+├── docs/screenshots/             # README 截图：演示界面与 remote-camera-consent.jpg 实车确认提示
+├── docs/webcam-locale-patch.md   # 中国大陆「远程哨兵 / 实时摄像头」hasWebcamLocale 补丁笔记
+├── docs/remote-camera-p12-r211.md # r211 / 2026.2.11 车机三文件、15 点补丁说明
+├── docs/ios-hermes-camera-patch.md # iOS Hermes bundle 门控补丁说明
 ├── backups/                      # 运行时生成：每次操作一个目录（original_sector.bin、payload.bin、meta.json）
 └── tests/                        # 单元测试（负载格式、预检、Windows 输出解析、模拟磁盘写入/恢复/API、car 脚本、RootSSH 通道/业务/API）
 ```
