@@ -60,7 +60,7 @@
 - **设备预检**：自动列出外置 USB 磁盘，逐项校验 512 字节逻辑扇区、MBR 分区表、尾部未分配空间、外置 USB 四项条件，并显示 `N`、`N-2` 与字节偏移。
 - **命令配置**：默认使用仓库原样的固定标记命令；也可切到「自定义命令」输入任意 ≤ 474 字节的可打印 ASCII 命令（实时校验并给出错误提示）。
 - **扇区预览**：实时显示负载的十六进制 + ASCII 视图、各字段字节数与 SHA-256。
-- **一键写入**：自动备份原始 `N-2` 扇区 → 写入负载 → 重新打开设备逐字节回读校验；经由系统授权弹窗（macOS `osascript` / Windows UAC / Linux `pkexec` / 已 root 则直接执行）完成，无需手动敲 `sudo` 或「以管理员身份运行」。
+- **一键写入**：自动备份原始 `N-2` 扇区 → 写入负载 → 重新打开设备逐字节回读校验；经由系统授权弹窗（macOS `osascript` / Windows UAC / Linux `pkexec` / 已 root 则直接执行）完成，通常无需手动敲 `sudo` 或「以管理员身份运行」。若 macOS 不弹授权或拒绝 AppleScript，请按界面提示用终端 `sudo python3 app.py` 启动后重试。
 - **一键恢复**：按备份记录把原始 512 字节写回，并核对原始 SHA-256。
 - **防误操作**：同一块 U 盘存在未恢复的写入记录时会拒绝再次写入，避免把负载当成原始扇区备份；可选一键卸载卷。
 - **车机 Tailscale 入口（GUI）**：顶部第二个标签页「车机 Tailscale 入口」= 填表生成 ≤474 字节的 stage-1 命令（实时校验 / 字节进度条 / 一键填入「自定义命令」）+ 一键打包离线包（仅脚本包或含官方静态二进制的完整包，带实时进度、SHA-256、包内文件、打开所在文件夹）+ 三种安装方式的命令自动带上表单里的 key / 主机名，全部点按钮完成。
@@ -71,7 +71,7 @@
 
 | 平台 | 设备枚举 | 提权方式 | 启动器 | 备注 |
 | --- | --- | --- | --- | --- |
-| macOS | `diskutil` | 系统管理员授权弹窗（`osascript`） | `启动 Tesla USB Root.command` | 原始设备 `/dev/diskN` → `/dev/rdiskN` |
+| macOS | `diskutil` | 系统管理员授权弹窗（`osascript`），失败时终端 `sudo python3 app.py` | `启动 Tesla USB Root.command` | 原始设备 `/dev/diskN` → `/dev/rdiskN`；macOS 27 使用 `DKIOCGETBLOCKCOUNT` 编号 25 |
 | Windows 10 / 11 | PowerShell `Get-Disk` / `Get-Partition` | UAC 弹窗（`ShellExecuteExW` + `runas`） | `启动 Tesla USB Root.bat` | 物理磁盘 `\\.\PhysicalDriveN`；写入用 `CreateFileW` + `FILE_FLAG_WRITE_THROUGH` |
 | Linux | `lsblk` + `/sys` | `pkexec`（没有时请 `sudo python3 app.py`） | `python3 app.py` | 原始设备 `/dev/sdX` |
 
@@ -85,7 +85,7 @@
 | Windows | `启动 Tesla USB Root.bat` | 同上 |
 
 - 双击即可：启动本地服务（仅监听 `127.0.0.1`，**不需要**管理员权限）并自动用默认浏览器打开界面；关闭终端窗口或按 `Ctrl+C` 即停止服务。
-- macOS 首次双击若被系统拦截：右键 → 打开（或在终端 `chmod +x` 后运行）。Windows 上双击 `.bat` 即可；启动脚本本身不需要管理员身份，只有真正写入 U 盘时才弹 UAC。
+- macOS 首次双击若被系统拦截：右键 → 打开（或在终端 `chmod +x` 后运行）。启动脚本本身不需要管理员身份，写入时才请求管理员权限。若 macOS 拒绝系统授权或不弹密码窗口，先关闭本工具，再在该目录的终端中执行 `sudo python3 app.py` 启动后重试（macOS 27 上已验证此方式可提权）；Windows 上双击 `.bat` 即可。
 - 命令行可直接指定打开哪个标签：`python3 app.py`（U 盘标签）、`python3 app.py --view car`（车机 Tailscale 标签）或 `python3 app.py --view rootssh`（车机 Root SSH 标签，对应 `http://127.0.0.1:8686/?view=rootssh`，也支持 `#rootssh`）。在界面里切换标签会同步地址栏，刷新或收藏都会停在当前标签。
 - 重复双击也可以同时打开多个实例：端口被占用时会自动顺延（8686 → 8687 → …），互不影响。
 
@@ -107,6 +107,8 @@
 ### macOS（推荐）
 
 双击 **`启动 Tesla USB Root.command`**（首次可能需在「系统设置 → 隐私与安全性」允许；或在终端 `chmod +x` 后运行）。脚本会启动本地服务并自动用默认浏览器打开界面，顶部可切换三个标签。
+
+写入时正常会弹 macOS 管理员授权；若提示「无法调用 macOS 系统授权」「管理员授权失败」或不弹窗，关闭本工具后在项目目录执行 `sudo python3 app.py`，再使用新终端里显示的地址。
 
 或在终端：
 
