@@ -1,0 +1,11 @@
+#!name=Tesla App 功能解锁
+#!desc=响应改写 Tesla App 的 app_config 与 vehicle_data 功能开关（仅限自有账号与授权设备）
+#!author=Kaiser-DMr
+#!homepage=https://github.com/Kaiser-DMr/Tesla-USB-Root
+#!system=ios
+
+[Script]
+TeslaAppFlags = type=http-response,pattern=^https://owner-api\.vn\.cloud\.tesla\.cn/api/1/(users/app_config|vehicles/[^/]+/vehicle_data),requires-body=1,max-size=0,timeout=10,script-path=https://raw.githubusercontent.com/mymolasses/teslalab/main/docs/loon/tesla_flags.js,script-update-interval=0
+
+[MITM]
+hostname = owner-api.vn.cloud.tesla.cn

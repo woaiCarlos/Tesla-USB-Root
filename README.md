@@ -267,6 +267,7 @@ sh car/install.sh --auth-key tskey-auth-xxxx --hostname tesla-mcu
 
 - **车机侧 P12 方案**：面向 r211 / 2026.2.11 / AMD Ryzen（MCU3），记录 GUI、VAPI、QtCarServer 三个 ELF 共 15 个补丁点，见 [docs/remote-camera-p12-r211.md](docs/remote-camera-p12-r211.md)。
 - **iOS App 侧 Hermes 方案**：记录 `main.jsbundle` 中实时摄像头和行车记录仪入口的门控修改，见 [docs/ios-hermes-camera-patch.md](docs/ios-hermes-camera-patch.md)。其偏移只适用于文档记录的 Hermes v96 bundle，其他版本需重新定位。
+- **Surge 模块**：Tesla App `app_config` / `vehicle_data` 功能响应改写，模块链接与说明见 [surge/README.md](surge/README.md)。
 
 这两份资料是对既有分析的文档归档；本仓库没有自动改写车机 ELF 或 IPA 的功能，也没有在仓库中应用这些二进制补丁。车机图中的确认提示如下：
 
@@ -296,6 +297,7 @@ tesla-usb-root/
 ├── docs/webcam-locale-patch.md   # 中国大陆「远程哨兵 / 实时摄像头」hasWebcamLocale 补丁笔记
 ├── docs/remote-camera-p12-r211.md # r211 / 2026.2.11 车机三文件、15 点补丁说明
 ├── docs/ios-hermes-camera-patch.md # iOS Hermes bundle 门控补丁说明
+├── surge/                        # Surge 模块：tesla_flags.sgmodule / tesla_flags.js / 说明
 ├── docs/progress/                # DeepSeek 工作区现存项目进度记录
 ├── backups/                      # 运行时生成：每次操作一个目录（original_sector.bin、payload.bin、meta.json）
 └── tests/                        # 单元测试（负载格式、预检、Windows 输出解析、模拟磁盘写入/恢复/API、car 脚本、RootSSH 通道/业务/API）
